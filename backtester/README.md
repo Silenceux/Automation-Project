@@ -32,6 +32,28 @@ video gives no exit: sell after the EMA closes back below VWAP, protective stop
 left out (no short selling), and options are not modeled, so this says nothing
 about his options results.
 
+## Options day-trade test
+
+    python3 fetch_data.py --start 2024-01-25 --out data_options_stock --symbols SPY,AAPL,MSFT,NVDA,AMZN,META,TSLA,AMD,GOOGL
+    python3 options.py --strategy ema_vwap_cross      # one strategy first
+    python3 options.py                                # all of them; can take hours
+
+Each strategy is run four ways: buying a call or put, or selling a credit
+spread; expiring the same day, or on a Friday at least five days out. Same-day
+contracts exist only on some days for single stocks, so those are skipped.
+Bearish signals are the same rules on an upside-down copy of the chart.
+
+Assumptions to check: $2,000 account (`--equity`), at most $500 at risk per
+trade (`--max-risk`), one position at a time, no new trades after losing 10% in
+a day, $0.03 per share per leg per side for the bid-ask spread (`--half-spread`),
+$0.05 per contract per side in fees. Option prices start February 2024.
+Out-of-sample starts July 2025 (`--split`).
+
+Results are ranked by win rate. That is not the same as profit: credit spreads
+tend to win small and lose bigger. Seven strategies run four ways is 28 tries,
+so one pass can easily be luck. Early assignment is not modeled, and whether
+your broker allows spreads on a small account needs checking with them.
+
 ## Strategies
 
 | Name | Idea |

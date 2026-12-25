@@ -4,3 +4,5 @@ results/
 __pycache__/
 .venv/
 .env
+data_options_stock/
+option_cache/

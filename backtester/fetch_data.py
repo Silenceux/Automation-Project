@@ -19,11 +19,11 @@ SYMBOLS = "SPY,QQQ,AAPL,MSFT,NVDA,AMZN,META,TSLA,AMD,GOOGL"
 FIELDS = {"ts": "t", "open": "o", "high": "h", "low": "l", "close": "c", "volume": "v"}
 
 
-def get_page(params, headers, tries=6):
+def get_page(params, headers, tries=6, url=URL):
     """One page of bars. Waits and retries on rate limits and server errors."""
     for attempt in range(tries):
         try:
-            with urlopen(Request(f"{URL}?{urlencode(params)}", headers=headers), timeout=60) as r:
+            with urlopen(Request(f"{url}?{urlencode(params)}", headers=headers), timeout=60) as r:
                 return json.load(r)
         except HTTPError as e:
             if e.code != 429 and e.code < 500:
