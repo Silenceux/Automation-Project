@@ -14,7 +14,7 @@ A design diagram for a system that trades, records, evaluates, proposes changes 
 - Judge performance, risk and robustness together
 - Change one thing as a new version, compare it with the old one
 - "Never let AI approve its own strategy": [[Out-of-sample testing]], walk-forward, parameter stability and costs must all pass
-- Paper mode before live trading; hard risk limits in the live part
+- Only approved versions trade live, with a separate risk manager and monitoring
 
 ## Claims (not verified)
 - Figures on slides 3 to 7 are mostly labeled "illustrative". Slide 1 shows 142 strategies tested and 8 approved with no such label. Treat all of them as mock-ups.
