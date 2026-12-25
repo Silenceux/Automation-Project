@@ -11,12 +11,14 @@ From this folder:
     python3 make_sample_data.py                    # random prices, no key needed
     python3 backtest.py --data data_sample         # every strategy should fail
 
-Real data needs a free Databento account and its API key:
+Real data comes from your Alpaca account. Use your **paper** keys:
 
-    pip install databento
-    read -s DATABENTO_API_KEY && export DATABENTO_API_KEY   # paste key, press Return
-    python3 fetch_data.py                          # shows the cost, then asks
-    python3 backtest.py                            # trades are saved in results/
+    read -s ALPACA_API_KEY && export ALPACA_API_KEY          # paste key, press Return
+    read -s ALPACA_SECRET_KEY && export ALPACA_SECRET_KEY    # paste secret, press Return
+    python3 fetch_data.py                                    # SPY and 9 more, from 2019
+    python3 backtest.py                                      # trades are saved in results/
+
+To try one stock first: `python3 fetch_data.py --symbols SPY`.
 
 ## Strategies
 
@@ -38,7 +40,8 @@ commission, flat by 15:55.
 
 - The stock list was picked today, from companies that did well. That flatters
   long-only results.
-- XNAS.ITCH holds Nasdaq trades only, so volume and VWAP differ from your charts.
+- Prices are as traded, not split-adjusted. No position is held overnight, and
+  gaps over 15% are skipped, which leaves out split days.
 - Early-close days are not handled separately and may include late trades.
 - Taxes are not included, and real fills can be worse than modeled.
 - 2024 onward is held out. If you change a rule after seeing it, it is no longer
