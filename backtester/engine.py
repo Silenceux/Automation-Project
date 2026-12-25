@@ -42,37 +42,62 @@ def load_days(path):
 
 
 def simulate_day(name, symbol, bars, strategy, cfg):
-    """At most one trade per symbol per day. Returns a Trade or None."""
-    for i, bar in enumerate(bars[:-1]):
+    """The day's first trade for one symbol, or None."""
+    trades = day_trades(name, symbol, bars, strategy, cfg)
+    return trades[0] if trades else None
+
+
+def day_trades(name, symbol, bars, strategy, cfg):
+    """One trade per symbol per day, unless the strategy sets repeats = True.
+    A strategy with an exit_now flag is also fed the bars while a trade is open,
+    and the trade is sold at the next open after a bar that sets the flag."""
+    trades, i = [], 0
+    repeats = getattr(strategy, "repeats", False)
+    exit_when = None
+    if hasattr(strategy, "exit_now"):
+        def exit_when(bar):
+            strategy.on_bar(bar)
+            return strategy.exit_now
+    while i < len(bars) - 1:
+        bar = bars[i]
         if bar.ts.time() >= FLAT_BY:
-            return None
+            break
         signal = strategy.on_bar(bar)
+        i += 1
         if signal is None:
             continue
-        nxt = bars[i + 1]
-        if nxt.ts.time() >= FLAT_BY or nxt.open <= signal.stop:
-            return None
+        nxt = bars[i]
+        if nxt.ts.time() >= FLAT_BY:
+            break
+        if nxt.open <= signal.stop:
+            if repeats:
+                continue
+            break
         entry = nxt.open + cfg.slippage
         risk = entry - signal.stop
         target = signal.target if signal.target is not None else entry + signal.target_r * risk
         if signal.min_r and target - entry < signal.min_r * risk:
             continue  # target too close: wait for another setup
         if target <= entry:
-            return None
+            break
         shares = int(min(cfg.equity * cfg.risk_pct / risk, cfg.equity * cfg.max_position_pct / entry))
         if shares < 1:
-            return None
+            break
         breakeven = (entry + signal.breakeven_r * risk, entry) if signal.breakeven_r else None
-        exit_bar, price, reason = _exit(bars[i + 1:], signal.stop, target,
-                                        signal.close_stop, breakeven)
+        exit_bar, price, reason = _exit(bars[i:], signal.stop, target,
+                                        signal.close_stop, breakeven, exit_when)
         exit_price = price - cfg.slippage
         pnl = (exit_price - entry) * shares - 2 * cfg.commission * shares
-        return Trade(name, symbol, nxt.ts, exit_bar.ts, entry, exit_price, shares,
-                     pnl, pnl / (risk * shares), reason)
-    return None
+        trades.append(Trade(name, symbol, nxt.ts, exit_bar.ts, entry, exit_price, shares,
+                            pnl, pnl / (risk * shares), reason))
+        if not repeats:
+            break
+        # The exit bar has not been shown to the strategy yet: resume there.
+        i = next(k for k in range(i, len(bars)) if bars[k] is exit_bar)
+    return trades
 
 
-def _exit(bars, stop, target, close_stop=False, breakeven=None):
+def _exit(bars, stop, target, close_stop=False, breakeven=None, exit_when=None):
     """breakeven is (trigger price, new stop). The new stop applies from the next bar."""
     for n, bar in enumerate(bars):
         if not close_stop:
@@ -88,6 +113,8 @@ def _exit(bars, stop, target, close_stop=False, breakeven=None):
             return bar, bar.close, "end of day"
         if close_stop and bar.close < stop and n + 1 < len(bars):
             return bars[n + 1], bars[n + 1].open, "stop close"
+        if exit_when and exit_when(bar) and n + 1 < len(bars):
+            return bars[n + 1], bars[n + 1].open, "signal"
         if breakeven and bar.high >= breakeven[0]:
             stop = max(stop, breakeven[1])
     return bars[-1], bars[-1].close, "end of day"
@@ -121,9 +148,7 @@ def run(name, strategy_class, data, cfg):
     for symbol, days in data.items():
         prior = None
         for bars in days:
-            trade = simulate_day(name, symbol, bars, make(strategy_class, prior), cfg)
-            if trade:
-                trades.append(trade)
+            trades += day_trades(name, symbol, bars, make(strategy_class, prior), cfg)
             prior = bars
     by_day = {}
     for t in trades:

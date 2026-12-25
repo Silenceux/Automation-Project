@@ -19,3 +19,5 @@ sources: ["[[2026-12-25 Austin McConnell - VWAP and EMA 9 cross]]"]
 
 ## Suggestions (not from the video)
 Testable on stocks as a signal only (not as options): after a 3-minute bar closes with the EMA newly above VWAP, buy; sell when it closes back below; flat by 15:55. The exit is Claude's, not Austin's.
+
+Built as `ema_vwap_cross` in `backtester/`, with a 0.5% protective stop (also Claude's). Not yet run on real data.

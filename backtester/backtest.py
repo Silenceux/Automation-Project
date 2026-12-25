@@ -30,13 +30,23 @@ def main():
     p.add_argument("--equity", type=float, default=25_000)
     p.add_argument("--slippage", type=float, default=0.02, help="dollars per share, each side")
     p.add_argument("--commission", type=float, default=0.0, help="dollars per share, each side")
+    p.add_argument("--strategy", choices=sorted(STRATEGIES), help="run only this one")
+    p.add_argument("--symbols", help="only these, for example SPY or SPY,QQQ")
     args = p.parse_args()
 
     cfg = Settings(equity=args.equity, slippage=args.slippage, commission=args.commission)
     data = load_folder(args.data)
+    if args.symbols:
+        wanted = args.symbols.split(",")
+        missing = [s for s in wanted if s not in data]
+        if missing:
+            raise SystemExit(f"No data for {', '.join(missing)} in {args.data}")
+        data = {s: data[s] for s in wanted}
     Path("results").mkdir(exist_ok=True)
     print(f"Stocks: {', '.join(data)}")
     for name, cls in STRATEGIES.items():
+        if args.strategy and name != args.strategy:
+            continue
         trades = run(name, cls, data, cfg)
         before = [t for t in trades if t.entry_time.date() < args.split]
         after = [t for t in trades if t.entry_time.date() >= args.split]

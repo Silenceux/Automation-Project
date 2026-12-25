@@ -209,7 +209,71 @@ class AndreaFailedBreakout:
         return None
 
 
+class ThreeMinutes:
+    """Joins 1-minute bars into 3-minute bars counted from 9:30."""
+
+    def __init__(self):
+        self.bucket, self.parts = None, []
+
+    def add(self, bar):
+        """The 3-minute bars (open, high, low, close, volume) that this bar completes."""
+        minute = bar.ts.hour * 60 + bar.ts.minute - (9 * 60 + 30)
+        done = []
+        if self.parts and minute // 3 != self.bucket:
+            done.append(self._close())  # the bucket's last minute was missing
+        self.bucket = minute // 3
+        self.parts.append(bar)
+        if minute % 3 == 2:
+            done.append(self._close())
+        return done
+
+    def _close(self):
+        p, self.parts = self.parts, []
+        return (p[0].open, max(b.high for b in p), min(b.low for b in p), p[-1].close,
+                sum(b.volume for b in p))
+
+
+class EmaVwapCross:
+    """Austin McConnell's entry on 3-minute bars, shares only: buy when the 9 EMA
+    of closes crosses above the session VWAP (of open/high/low/close average).
+    The exit and stop are Claude's, as the video gives none: sell when the EMA
+    closes back below VWAP, or 0.5% under the signal price. Every cross is taken."""
+
+    needs_prior_day = True
+    repeats = True
+
+    def __init__(self, prior_bars):
+        self.ema = None
+        warm = ThreeMinutes()
+        for bar in prior_bars or []:  # the EMA carries over, as on a chart
+            for three in warm.add(bar):
+                self._update_ema(three[3])
+        self.warm = self.ema is not None
+        self.bars = ThreeMinutes()
+        self.value = self.volume = 0.0
+        self.above = None  # was the EMA above VWAP at the last 3-minute close?
+        self.exit_now = False
+
+    def _update_ema(self, close):
+        self.ema = close if self.ema is None else self.ema + 0.2 * (close - self.ema)
+
+    def on_bar(self, bar):
+        signal, self.exit_now = None, False
+        for o, h, l, c, v in self.bars.add(bar):
+            self._update_ema(c)
+            self.value += (o + h + l + c) / 4 * v
+            self.volume += v
+            if not self.volume:
+                continue
+            was, self.above = self.above, self.ema > self.value / self.volume
+            self.exit_now = not self.above
+            if self.warm and was is False and self.above:
+                signal = Signal(c * 0.995, float("inf"), None)
+        return signal
+
+
 STRATEGIES = {
+    "ema_vwap_cross": EmaVwapCross,
     "opening_range_breakout": OpeningRangeBreakout,
     "vwap_pullback": VwapPullback,
     "gap_down_reversal": GapDownReversal,

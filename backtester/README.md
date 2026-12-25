@@ -20,6 +20,18 @@ Real data comes from your Alpaca account. Use your **paper** keys:
 
 To try one stock first: `python3 fetch_data.py --symbols SPY`.
 
+## The SPY test of the EMA and VWAP cross
+
+    python3 fetch_data.py --symbols SPY
+    python3 backtest.py --strategy ema_vwap_cross --symbols SPY
+
+3-minute bars. Buy at the next minute's open after the 9 EMA crosses above the
+session VWAP. This entry is Austin McConnell's. The rest is Claude's, because the
+video gives no exit: sell after the EMA closes back below VWAP, protective stop
+0.5% under the signal price, every cross taken, flat by 15:55. His put side is
+left out (no short selling), and options are not modeled, so this says nothing
+about his options results.
+
 ## Strategies
 
 | Name | Idea |
@@ -56,7 +68,7 @@ commission, flat by 15:55.
   gaps over 15% are skipped by the strategies that use yesterday's prices.
   Dividends also shift those levels slightly.
 - The volume profile is estimated from 1-minute bars, not from every trade.
-- Testing six strategies gives luck six chances. One pass is weak evidence.
+- Testing seven strategies gives luck seven chances. One pass is weak evidence.
 - Early-close days are not handled separately and may include late trades.
 - Taxes are not included, and real fills can be worse than modeled.
 - 2024 onward is held out. If you change a rule after seeing it, it is no longer
