@@ -190,8 +190,9 @@ def trade(strategy, sig, kind, found, cfg):
                pnl, pnl / ((wide - credit) * 100), sig.reason, s1 or s2)
 
 
-def simulate(name, sigs, kind, expiry_kind, fetch, cfg, max_losses=None):
-    """One account, one position at a time. Returns (trades, skip counts)."""
+def simulate(name, sigs, kind, expiry_kind, fetch, cfg, max_losses=None, keep=None):
+    """One account, one position at a time. Returns (trades, skip counts).
+    keep(signal) may veto a signal by returning the reason as text."""
     taken, skipped, free_at, today, lost, losses = [], {}, None, None, 0.0, 0
     for sig in sigs:
         if sig.entry_time.date() != today:
@@ -200,7 +201,9 @@ def simulate(name, sigs, kind, expiry_kind, fetch, cfg, max_losses=None):
             continue
         if lost <= -cfg.equity * cfg.daily_loss_pct or (max_losses and losses >= max_losses):
             continue
-        result = trade(name, sig, kind, chain(fetch, sig, expiry_kind), cfg)
+        result = keep(sig) if keep else None
+        if result is None:
+            result = trade(name, sig, kind, chain(fetch, sig, expiry_kind), cfg)
         if isinstance(result, str):
             skipped[result] = skipped.get(result, 0) + 1
             continue
@@ -223,6 +226,31 @@ def verdict(before, after, wiped):
     if before["pnl"] <= 0 or after["pnl"] <= 0 or after["profit_factor"] < 1.2:
         return "FAILED"
     return "PASSED: paper trade next"
+
+
+def evaluate(label, trades, skipped, split, cfg):
+    """One result row for the report."""
+    before = stats([t for t in trades if t.entry_time.date() < split])
+    after = stats([t for t in trades if t.entry_time.date() >= split])
+    wiped = stats(trades)["max_drawdown"] >= cfg.equity
+    return (label, before, after, skipped, verdict(before, after, wiped), sum(t.stale for t in trades))
+
+
+def report(rows, trades, split, path):
+    """Print the rows ranked by out-of-sample win rate and save every trade."""
+    print(f"\nRanked by out-of-sample win rate (from {split}). "
+          "A high win rate can still lose money: read P&L too.")
+    for label, before, after, skipped, result, stale in sorted(rows, key=lambda r: -r[2]["win_rate"]):
+        print(f"\n{label}: {result}")
+        for period, s in (("in", before), ("out", after)):
+            print(f"  {period:<4}{s['trades']:>6} trades  win {s['win_rate']:>6.1%}  P&L ${s['pnl']:>9,.0f}"
+                  f"  PF {s['profit_factor']:>4.2f}  worst drop ${s['max_drawdown']:>7,.0f}")
+        print(f"  skipped: {skipped or 'none'}; exits priced from an old trade: {stale}")
+    Path(path).parent.mkdir(exist_ok=True)
+    with open(path, "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(Opt._fields)
+        w.writerows(trades)
 
 
 def main():
@@ -252,26 +280,9 @@ def main():
                 trades, skipped = simulate(label, sigs, kind, expiry, fetch, cfg,
                                            getattr(cls, "max_losses", None))
                 everything += trades
-                before = stats([t for t in trades if t.entry_time.date() < args.split])
-                after = stats([t for t in trades if t.entry_time.date() >= args.split])
-                wiped = stats(trades)["max_drawdown"] >= cfg.equity
-                rows.append((label, before, after, skipped, verdict(before, after, wiped),
-                             sum(t.stale for t in trades)))
+                rows.append(evaluate(label, trades, skipped, args.split, cfg))
 
-    rows.sort(key=lambda r: -r[2]["win_rate"])
-    print(f"\nRanked by out-of-sample win rate (from {args.split}). "
-          "A high win rate can still lose money: read P&L too.")
-    for label, before, after, skipped, result, stale in rows:
-        print(f"\n{label}: {result}")
-        for period, s in (("in", before), ("out", after)):
-            print(f"  {period:<4}{s['trades']:>6} trades  win {s['win_rate']:>6.1%}  P&L ${s['pnl']:>9,.0f}"
-                  f"  PF {s['profit_factor']:>4.2f}  worst drop ${s['max_drawdown']:>7,.0f}")
-        print(f"  skipped: {skipped or 'none'}; exits priced from an old trade: {stale}")
-    Path("results").mkdir(exist_ok=True)
-    with open("results/options.csv", "w", newline="") as f:
-        w = csv.writer(f)
-        w.writerow(Opt._fields)
-        w.writerows(everything)
+    report(rows, everything, args.split, "results/options.csv")
 
 
 if __name__ == "__main__":

@@ -54,6 +54,37 @@ tend to win small and lose bigger. Seven strategies run four ways is 28 tries,
 so one pass can easily be luck. Early assignment is not modeled, and whether
 your broker allows spreads on a small account needs checking with them.
 
+## Kronos (AI price forecast)
+
+[Kronos](https://github.com/shiyu-coder/Kronos) (MIT license) forecasts the next
+candles. Nothing shows yet that it helps day trading. Setup needs Python 3.10 or
+newer (macOS's built-in one is older) and a few GB of disk:
+
+    python3 -m venv .venv && source .venv/bin/activate
+    pip install -r requirements-kronos.txt
+    git clone https://github.com/shiyu-coder/Kronos vendor/Kronos
+    git -C vendor/Kronos checkout 67b630e67f6a18c9e9be918d9b4337c960db1e9a
+    python3 run_kronos.py --strategy ema_vwap_cross --symbols SPY
+
+That commit is the version whose model code was read before adding it. The model
+weights download from Hugging Face on the first run. Use the option stock data
+and keys from the section above.
+
+Each strategy is run without Kronos, then taking only signals where the 30 or 60
+minute forecast agrees. `--strategy kronos_only` trades the forecast alone: at
+10:00, 11:00, 12:00, 13:00 and 14:00, if it expects a move of 0.15% or more.
+Forecasts use 5-minute candles that had already closed, the last 512 of them.
+
+Kronos was trained on data up to June 2024 (its paper), so trades start July
+2024. A later model release could include newer data and make results look
+better than they are. Seven strategies give 84 combinations and `kronos_only`
+8 more: expect some to look good by luck. Compare each with its no-Kronos row.
+Forecasts are slow and saved in `kronos_cache/`; start with one symbol. On a
+4-core Linux machine without a graphics chip, a model the size of Kronos-small
+took about 7 seconds a forecast, or 2 with `--samples 1` (noisier). One symbol
+from July 2024 needs a few thousand forecasts, so expect hours. A Mac's speed
+has not been measured. Check that `python3 --version` shows 3.10 or newer.
+
 ## Strategies
 
 | Name | Idea |
