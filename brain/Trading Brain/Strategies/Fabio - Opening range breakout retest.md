@@ -28,4 +28,10 @@ Claude's simplification for a long-only test on US stocks. Every number here is 
 - **Stop:** 1-minute close below the range's value area low
 - **Target:** 2 times risk, else exit 15:55
 
+
+### Choices made when coding it
+- The 10:00 to 12:00 window applies to the breakout; the retest can come later
+- A dip below the point of control cancels the setup until a new breakout
+- A close below the value area low exits at the next bar's open, so a loss can exceed the planned risk. There is no other stop
+
 Shared settings: [[Stock test settings]].

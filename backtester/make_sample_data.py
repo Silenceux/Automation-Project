@@ -29,7 +29,7 @@ def main(out="data_sample"):
                         lo = min(o, price) * (1 - abs(rng.gauss(0, 0.0003)))
                         w.writerow([(start + timedelta(minutes=minute)).isoformat(),
                                     f"{o:.2f}", f"{hi:.2f}", f"{lo:.2f}", f"{price:.2f}",
-                                    rng.randint(500, 5000)])
+                                    rng.randint(500, 5000) * (5 if rng.random() < 0.03 else 1)])
                 day += timedelta(days=1)
     print(f"Wrote {out}/")
 

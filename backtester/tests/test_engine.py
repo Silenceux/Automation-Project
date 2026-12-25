@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from engine import NY, Bar, Settings, Signal, Trade, apply_limits, simulate_day, stats  # noqa: E402
+from engine import NY, Bar, Settings, Signal, Trade, apply_limits, make, simulate_day, stats  # noqa: E402
 from strategies import STRATEGIES  # noqa: E402
 
 CFG = Settings(slippage=0.0)
@@ -65,11 +65,12 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(len(kept), 1)
 
     def test_signals_do_not_change_when_the_future_does(self):
-        base = [(100 + (i % 7) * .1, 100.9, 99.9, 100 + (i % 5) * .2) for i in range(120)]
-        changed = base[:60] + [(50, 51, 49, 50)] * 60
+        base = [(100 + (i % 7) * .1, 100.9, 99.9, 100 + (i % 5) * .2) for i in range(200)]
+        changed = base[:150] + [(50, 51, 49, 50)] * 50
         for cls in STRATEGIES.values():
-            a, b = cls(103.0), cls(103.0)
-            for x, y in zip(bars(*base, start=(9, 30))[:60], bars(*changed, start=(9, 30))[:60]):
+            yesterday = bars(*[(103, 103.5, 100, 103)] * 30, start=(9, 30))
+            a, b = make(cls, yesterday), make(cls, yesterday)
+            for x, y in zip(bars(*base, start=(9, 30))[:150], bars(*changed, start=(9, 30))[:150]):
                 self.assertEqual(a.on_bar(x), b.on_bar(y))
 
     def test_stats(self):

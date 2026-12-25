@@ -27,4 +27,10 @@ Claude's simplification for a long-only test on US stocks. Every number here is 
 - **Stop:** lowest price of the excursion
 - **Target:** previous point of control; exit 15:55
 
+
+### Choices made when coding it
+- The dip to the value area low is checked on 1-minute bars and has no time limit
+- If price stays below for more than 60 minutes, no trade that day
+- Days that open more than 15% from the previous close are skipped
+
 Shared settings: [[Stock test settings]].

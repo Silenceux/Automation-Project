@@ -15,7 +15,11 @@ from zoneinfo import ZoneInfo
 
 NY = ZoneInfo("America/New_York")
 Bar = namedtuple("Bar", "ts open high low close volume")
-Signal = namedtuple("Signal", "stop target target_r")  # give target OR target_r
+# Give target OR target_r. close_stop: exit only after a bar CLOSES below the stop.
+# breakeven_r: once up this many R, move the stop to the entry price.
+# min_r: skip the trade if the target is closer than this many R.
+Signal = namedtuple("Signal", "stop target target_r close_stop breakeven_r min_r",
+                    defaults=(False, None, None))
 Trade = namedtuple("Trade", "strategy symbol entry_time exit_time entry exit shares pnl r reason")
 Settings = namedtuple(
     "Settings",
@@ -51,12 +55,16 @@ def simulate_day(name, symbol, bars, strategy, cfg):
         entry = nxt.open + cfg.slippage
         risk = entry - signal.stop
         target = signal.target if signal.target is not None else entry + signal.target_r * risk
+        if signal.min_r and target - entry < signal.min_r * risk:
+            continue  # target too close: wait for another setup
         if target <= entry:
             return None
         shares = int(min(cfg.equity * cfg.risk_pct / risk, cfg.equity * cfg.max_position_pct / entry))
         if shares < 1:
             return None
-        exit_bar, price, reason = _exit(bars[i + 1:], signal.stop, target)
+        breakeven = (entry + signal.breakeven_r * risk, entry) if signal.breakeven_r else None
+        exit_bar, price, reason = _exit(bars[i + 1:], signal.stop, target,
+                                        signal.close_stop, breakeven)
         exit_price = price - cfg.slippage
         pnl = (exit_price - entry) * shares - 2 * cfg.commission * shares
         return Trade(name, symbol, nxt.ts, exit_bar.ts, entry, exit_price, shares,
@@ -64,47 +72,64 @@ def simulate_day(name, symbol, bars, strategy, cfg):
     return None
 
 
-def _exit(bars, stop, target):
+def _exit(bars, stop, target, close_stop=False, breakeven=None):
+    """breakeven is (trigger price, new stop). The new stop applies from the next bar."""
     for n, bar in enumerate(bars):
-        if n and bar.open <= stop:
-            return bar, bar.open, "stop gap"
-        if bar.low <= stop:
-            return bar, stop, "stop"
+        if not close_stop:
+            if n and bar.open <= stop:
+                return bar, bar.open, "stop gap"
+            if bar.low <= stop:
+                return bar, stop, "stop"
         if n and bar.open >= target:
             return bar, bar.open, "target"
         if bar.high >= target:
             return bar, target, "target"
         if bar.ts.time() >= FLAT_BY:
             return bar, bar.close, "end of day"
+        if close_stop and bar.close < stop and n + 1 < len(bars):
+            return bars[n + 1], bars[n + 1].open, "stop close"
+        if breakeven and bar.high >= breakeven[0]:
+            stop = max(stop, breakeven[1])
     return bars[-1], bars[-1].close, "end of day"
 
 
-def apply_limits(trades, cfg):
+def apply_limits(trades, cfg, max_losses=None):
     """Account-wide limits, using only what was known at each entry time."""
     taken = []
     for trade in sorted(trades, key=lambda t: (t.entry_time, t.symbol)):
         today = [t for t in taken if t.entry_time.date() == trade.entry_time.date()]
         open_now = sum(t.exit_time >= trade.entry_time for t in today)
-        lost = sum(t.pnl for t in today if t.exit_time < trade.entry_time)
+        closed = [t for t in today if t.exit_time < trade.entry_time]
+        lost = sum(t.pnl for t in closed)
+        if max_losses and sum(t.pnl < 0 for t in closed) >= max_losses:
+            continue
         if open_now < cfg.max_open and lost > -cfg.equity * cfg.daily_loss_pct:
             taken.append(trade)
     return taken
+
+
+def make(strategy_class, prior):
+    """A fresh strategy for one day. prior is the previous day's bars, or None."""
+    if getattr(strategy_class, "needs_prior_day", False):
+        return strategy_class(prior)
+    return strategy_class(prior[-1].close if prior else None)
 
 
 def run(name, strategy_class, data, cfg):
     """data: {symbol: days}. Returns the trades the account would have taken."""
     trades = []
     for symbol, days in data.items():
-        prior_close = None
+        prior = None
         for bars in days:
-            trade = simulate_day(name, symbol, bars, strategy_class(prior_close), cfg)
+            trade = simulate_day(name, symbol, bars, make(strategy_class, prior), cfg)
             if trade:
                 trades.append(trade)
-            prior_close = bars[-1].close
+            prior = bars
     by_day = {}
     for t in trades:
         by_day.setdefault(t.entry_time.date(), []).append(t)
-    return [t for d in sorted(by_day) for t in apply_limits(by_day[d], cfg)]
+    max_losses = getattr(strategy_class, "max_losses", None)
+    return [t for d in sorted(by_day) for t in apply_limits(by_day[d], cfg, max_losses)]
 
 
 def load_folder(folder):

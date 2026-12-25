@@ -1,12 +1,15 @@
-"""Three starter strategies, long only.
+"""Long-only strategies. None is known to be profitable.
 
-These are common public ideas written by Claude as hypotheses to test. They are
-NOT taken from any video and are NOT known to be profitable. A new strategy is a
-class with on_bar(bar) that returns a Signal or None.
+The first three are common public ideas written by Claude as hypotheses. The
+last three are Claude's simplified stock versions of setups taught in videos (see
+brain/Trading Brain/Strategies). They leave out the order flow those traders rely
+on, and the numbers in them are Claude's, so a result says nothing about the
+original methods. A strategy is a class with on_bar(bar) returning Signal or None.
 """
 from datetime import time
 
 from engine import Signal
+from volume_profile import value_area
 
 
 class OpeningRangeBreakout:
@@ -76,8 +79,141 @@ class GapDownReversal:
         return None
 
 
+def overnight_split(prior_bars, bar):
+    """A gap over 15% with unadjusted prices may be a split: yesterday's levels are unusable."""
+    return abs(bar.open / prior_bars[-1].close - 1) > 0.15
+
+
+class FabioRangeRetest:
+    """9:30-10:00 range and its volume profile. After a close above the range high
+    (10:00-12:00), buy a dip to the value area high that holds above the point of
+    control and closes back above. Stop: a close below the value area low. Target: 2R."""
+
+    def __init__(self, prior_close):
+        self.opening, self.area, self.broke = [], None, False
+
+    def on_bar(self, bar):
+        now = bar.ts.time()
+        if now < time(10, 0):
+            self.opening.append(bar)
+            return None
+        if self.area is None:
+            self.area = value_area(self.opening) or ()
+            self.high = max((b.high for b in self.opening), default=None)
+        if not self.area:
+            return None
+        val, poc, vah = self.area
+        if not self.broke:
+            self.broke = now < time(12, 0) and bar.close > self.high
+            return None
+        if bar.low < poc:
+            self.broke = False  # fell too deep: wait for a new breakout
+        elif bar.low <= vah < bar.close:
+            return Signal(val, None, 2.0, close_stop=True)
+        return None
+
+
+class CarmineTrappedTraders:
+    """Failed break of yesterday's low, 9:35-11:30: heavy volume below it, then a
+    close back above within 10 bars. Stop: low of the sweep. Target: the day's high
+    before the sweep, if at least 2R away. Break even at 1R, 3 losses end the day."""
+
+    needs_prior_day = True
+    max_losses = 3
+
+    def __init__(self, prior_bars):
+        self.prior = prior_bars
+        self.level = min(b.low for b in prior_bars) if prior_bars else None
+        self.volumes, self.index = [], 0
+        self.high = self.high_before = self.sweep_low = self.armed_at = None
+        self.skip = False
+
+    def on_bar(self, bar):
+        if self.level is None:
+            return None
+        if self.index == 0:
+            self.skip = overnight_split(self.prior, bar)
+        self.index += 1
+        recent, self.volumes = self.volumes, (self.volumes + [bar.volume])[-20:]
+        high_so_far, self.high = self.high, bar.high if self.high is None else max(self.high, bar.high)
+        if self.skip or bar.ts.time() >= time(11, 30):
+            return None
+        if bar.low < self.level:
+            if self.sweep_low is None:
+                self.high_before, self.sweep_low = high_so_far, bar.low
+            self.sweep_low = min(self.sweep_low, bar.low)
+            heavy = len(recent) >= 5 and bar.volume >= 2 * sum(recent) / len(recent)
+            if self.armed_at is None and heavy and bar.ts.time() >= time(9, 35):
+                self.armed_at = self.index
+        if self.armed_at is not None and self.index - self.armed_at > 10:
+            self.armed_at = None
+        if bar.close > self.level and self.sweep_low is not None:
+            stop, target, armed = self.sweep_low - 0.01, self.high_before, self.armed_at
+            if armed is not None:
+                self.armed_at = self.sweep_low = None
+                if target is not None:
+                    return Signal(stop, target, None, breakeven_r=1.0, min_r=2.0)
+            elif bar.low >= self.level:
+                self.sweep_low = None  # that sweep is over
+        return None
+
+
+class AndreaFailedBreakout:
+    """Open inside yesterday's value area. A 5-minute close below it, a 5-minute
+    close back inside within 60 minutes, then a dip to the value area low that
+    closes above it. Stop: low of the excursion. Target: yesterday's point of control."""
+
+    needs_prior_day = True
+
+    def __init__(self, prior_bars):
+        self.prior = prior_bars
+        self.area = value_area(prior_bars) if prior_bars else None
+        self.state = None  # None, "out" (below), "back" (reclaimed), "dead"
+        self.started = False
+        self.bucket = self.last = self.low = self.left_at = None
+
+    def _five_minute_close(self, price, minute):
+        val = self.area[0]
+        if self.state in (None, "back") and price < val:
+            self.state, self.left_at = "out", minute
+        elif self.state == "out" and price > val:
+            self.state = "back" if minute - self.left_at <= 60 else "dead"
+        elif self.state is None:
+            self.low = None  # only a wick went under: no excursion yet
+
+    def on_bar(self, bar):
+        if not self.area:
+            return None
+        val, poc, vah = self.area
+        if not self.started:
+            self.started = True
+            if overnight_split(self.prior, bar) or not val <= bar.open <= vah:
+                self.state = "dead"
+        if self.state == "dead":
+            return None
+        minute = bar.ts.hour * 60 + bar.ts.minute
+        bucket = minute // 5
+        if self.bucket is not None and bucket != self.bucket and self.last is not None:
+            self._five_minute_close(self.last, self.bucket * 5 + 4)  # last minute was missing
+        self.bucket, self.last = bucket, bar.close
+        # The excursion's low includes every bar from the first one under the level.
+        if bar.low < val:
+            self.low = bar.low if self.low is None else min(self.low, bar.low)
+        retest = self.state == "back" and bar.low <= val < bar.close
+        if minute % 5 == 4:
+            self._five_minute_close(bar.close, minute)
+            self.last = None
+        if retest and self.state == "back" and self.low is not None:
+            self.state = "dead"
+            return Signal(self.low - 0.01, poc, None)
+        return None
+
+
 STRATEGIES = {
     "opening_range_breakout": OpeningRangeBreakout,
     "vwap_pullback": VwapPullback,
     "gap_down_reversal": GapDownReversal,
+    "fabio_range_retest": FabioRangeRetest,
+    "carmine_trapped_traders": CarmineTrappedTraders,
+    "andrea_failed_breakout": AndreaFailedBreakout,
 }

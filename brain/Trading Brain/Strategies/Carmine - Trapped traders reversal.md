@@ -28,4 +28,11 @@ Claude's simplification for a long-only test on US stocks. Every number here is 
 - **Target:** the session high before the sweep, only if at least 2 times risk away
 - **Management:** stop to break even once up 1 times risk; stop for the day after three losses
 
+
+### Choices made when coding it
+- The average volume uses up to 20 earlier bars from the same day (at least 5)
+- Break even applies from the bar after price reaches 1 times risk
+- The three-loss limit counts losses across all stocks that day
+- Days that open more than 15% from the previous close are skipped
+
 Shared settings: [[Stock test settings]].

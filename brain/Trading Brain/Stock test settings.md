@@ -7,4 +7,4 @@ Claude's settings for the 1-minute stock versions, not from any video.
 - Daily ATR = 14-day average true range from earlier days only
 - 2024 onward is held out. Count every version you try; the more you try, the more likely one looks good by luck.
 
-The backtester does not run these yet. It needs previous-day profile, daily ATR and a break-even stop added.
+The backtester runs three: [[Fabio - Opening range breakout retest]] (`fabio_range_retest`), [[Carmine - Trapped traders reversal]] (`carmine_trapped_traders`) and [[Andrea - Failed breakout back into value]] (`andrea_failed_breakout`). The others are not coded; some need daily ATR, which is not built.
